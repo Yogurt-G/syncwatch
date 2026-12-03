@@ -1,0 +1,42 @@
+services:
+  server:
+    build: ./server
+    container_name: syncwatch-server
+    restart: unless-stopped
+    env_file: ./server/.env
+    environment:
+      PORT: 3000
+      DATA_DIR: /app/data
+      REMUX_IDLE_SEC: "600"
+    volumes:
+      - ./data:/app/data
+    # remux 分片写入内存盘，不落盘、重启即清
+    tmpfs:
+      - /app/data/remux:size=2g,mode=1777
+    networks: [internal]
+
+  caddy:
+    build:
+      context: .
+      dockerfile: deploy/caddy/Dockerfile
+    container_name: syncwatch-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS:-http://localhost}
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+    networks: [internal]
+
+volumes:
+  caddy_data:
+  caddy_config:
+
+networks:
+  internal:

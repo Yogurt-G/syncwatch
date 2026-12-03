@@ -1,0 +1,26 @@
+{
+  "name": "syncwatch-server",
+  "version": "0.1.0",
+  "private": true,
+  "description": "同映 · Web 端好友同步观影后端：房间同步、WebDAV 网关、remux、聊天、语音 token",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "node test/sync.test.mjs"
+  },
+  "dependencies": {
+    "@fastify/cookie": "^11.0.2",
+    "better-sqlite3": "^11.10.0",
+    "fastify": "^5.4.0",
+    "socket.io": "^4.8.1"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "@types/node": "^22.15.0",
+    "socket.io-client": "^4.8.4",
+    "tsx": "^4.19.2",
+    "typescript": "^5.8.3"
+  }
+}

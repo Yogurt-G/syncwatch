@@ -1,0 +1,22 @@
+[Unit]
+Description=同映 SyncWatch server (Fastify + Socket.IO + WebDAV gateway)
+After=network.target
+
+[Service]
+Type=simple
+User=syncwatch
+Group=syncwatch
+WorkingDirectory=/opt/syncwatch/server
+ExecStart=/usr/local/bin/node dist/index.js
+Environment=NODE_ENV=production
+Restart=always
+RestartSec=3
+# 转封装 ffmpeg 子进程可能吃内存，给个上限防止拖垮小机器
+MemoryMax=1200M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ReadWritePaths=/opt/syncwatch/server/data
+
+[Install]
+WantedBy=multi-user.target

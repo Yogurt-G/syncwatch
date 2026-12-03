@@ -1,0 +1,5 @@
+# 数据与构建产物
+data/
+dist/
+node_modules/
+.env

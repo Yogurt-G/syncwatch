@@ -1,0 +1,30 @@
+# 站点地址。有域名：填 https://watch.example.com（自动签证书）；只有公网 IP：填 http://<IP>（无 HTTPS，语音不可用）
+{$SITE_ADDRESS}
+
+encode zstd gzip
+
+# 后端：API、媒体网关、Socket.IO（WebSocket 由 Caddy 自动透传）
+handle /api/* {
+  reverse_proxy server:3000
+}
+handle /m/* {
+  reverse_proxy server:3000
+}
+handle /socket.io/* {
+  reverse_proxy server:3000
+}
+handle /health {
+  reverse_proxy server:3000
+}
+
+# 前端静态文件 + 单页应用回退
+handle {
+  root * /srv/www
+  try_files {path} /index.html
+  file_server
+}
+
+log {
+  output stdout
+  format console
+}
