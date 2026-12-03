@@ -24,8 +24,14 @@ EOF
   chmod 600 server/.env
 fi
 
+# 后端代码指纹：没变就不重编、不重启，避免把正在进行的转封装会话杀掉（只更新前端时走这条路）
+SERVER_SUM=$(cd "$ROOT" && find server/src server/package.json server/tsconfig.json -type f 2>/dev/null | sort | xargs sha256sum | sha256sum | cut -c1-16)
+PREV_SUM=$(cat "$ROOT/.server.sum" 2>/dev/null || echo "")
+SERVER_CHANGED=0
+[ "$SERVER_SUM" != "$PREV_SUM" ] && SERVER_CHANGED=1
+
 echo "==> 构建"
-cd "$ROOT/server" && npm run build
+if [ "$SERVER_CHANGED" = 1 ]; then cd "$ROOT/server" && npm run build; else echo "后端代码未变，跳过 server 构建与重启"; fi
 cd "$ROOT/web" && npm run build
 cd "$ROOT"
 
@@ -42,7 +48,10 @@ rm -f /etc/nginx/sites-enabled/default
 nginx -t
 systemctl daemon-reload
 systemctl enable --now syncwatch
-systemctl restart syncwatch
+if [ "$SERVER_CHANGED" = 1 ]; then
+  systemctl restart syncwatch
+  echo "$SERVER_SUM" > "$ROOT/.server.sum"
+fi
 systemctl enable --now nginx
 systemctl reload nginx
 
