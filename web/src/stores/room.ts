@@ -455,10 +455,13 @@ export const useRoomStore = defineStore('room', () => {
     // 用户手动切音轨 → 广播 track 事件，房间里其他人一起切
     player.onAudioTrack((audioTrack) => void send({ type: 'track', audioTrack, position: player.desired.position, rate: player.desired.rate }));
     player.onTrackEnded(() => {
-      if (isHost.value && player.desired.state === 'playing') {
+      // 只有真的到片尾才算播完。转封装还在进行时，后进来的人对齐到的房间进度往往就是列表边缘，
+      // 播到边缘也会触发 ended——那是"在等新分片"，不是"播完了"，不能让主控据此暂停整个房间
+      const realEnd = Number.isFinite(player.duration) && player.duration > 0 && player.duration - player.currentTime < 5;
+      if (realEnd && isHost.value && player.desired.state === 'playing') {
         void send({ type: 'pause', position: player.duration || player.currentTime, rate: player.desired.rate });
       }
-      if (snapshot.value) snapshot.value.state = 'paused';
+      if (realEnd && snapshot.value) snapshot.value.state = 'paused';
     });
     startTimers();
     const onVis = () => {

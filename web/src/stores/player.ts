@@ -363,6 +363,7 @@ export const usePlayerStore = defineStore('player', () => {
         // 房间进度根本不在片尾却被标成 ended（Safari/HLS 对齐到列表边缘时的假象）：重新对齐到房间进度再播，
         // 不能在这里把本机判成"已暂停"，否则后进来的主控会拿片尾位置当心跳，把其他人全拽到片尾
         el.currentTime = Math.max(0, target);
+        setBuffering(true); // 转封装还没跟上：显示转圈等新分片，而不是黑屏发呆
       } else {
         // 目标位置已到片尾：停在片尾而不是从头重播
         el.pause();
@@ -743,7 +744,7 @@ export const usePlayerStore = defineStore('player', () => {
   return {
     video, hls, media, loadState, errorMessage, isBuffering, playBlocked, isPlaying, currentTime, duration, rate, volume, muted,
     stageEl, isFullscreen, fsControlsHidden, toggleFullscreen, syncFullscreenFlag,
-    audioTracks, subtitleTracks, currentAudio, currentSubtitle, canSwitchTracks, desired, lastAction,
+    audioTracks, subtitleTracks, currentAudio, currentSubtitle, desiredAudioTrack, canSwitchTracks, desired, lastAction,
     preferNativeHls, onRemuxReady, switchToNativeHls,
     extSubtitle, extSubtitleOn, extSubtitleDelay, extSubtitleText, applyExternalSubtitle, toggleExtSubtitle, nudgeExtSubtitle,
     danmakuInfo, danmaku, danmakuOn, applyExternalDanmaku,
