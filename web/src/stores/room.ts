@@ -401,8 +401,13 @@ export const useRoomStore = defineStore('room', () => {
     }, 1000);
     heartbeatTimer = window.setInterval(() => {
       if (isHost.value && player.media && player.desired.state !== 'idle') {
+        // 本机确实在跟着房间时间线走 → 用真实播放位置当心跳；
+        // 本机被拦截/卡住/误判 ended 时 → 用房间时间线推算的位置，别把自己的停滞或片尾位置塞给别人
         const el = player.video;
-        void send({ type: 'heartbeat', position: el ? el.currentTime : 0, rate: player.desired.rate });
+        const d = player.desired;
+        const target = clock.targetPosition(d.position, d.baseServerTime, d.rate, d.state === 'playing');
+        const live = !!el && !el.paused && !el.ended && Math.abs(el.currentTime - target) <= 3;
+        void send({ type: 'heartbeat', position: live && el ? el.currentTime : Math.max(0, target), rate: d.rate });
       }
     }, 5000);
   }

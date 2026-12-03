@@ -357,11 +357,18 @@ export const usePlayerStore = defineStore('player', () => {
   function tryPlay() {
     const el = video.value;
     if (!el) return;
+    const target = clock.targetPosition(desired.value.position, desired.value.baseServerTime, desired.value.rate, desired.value.state === 'playing');
     if (el.ended) {
-      // 目标位置已到片尾：停在片尾而不是从头重播
-      el.pause();
-      desired.value = { ...desired.value, state: 'paused', position: el.duration || desired.value.position, baseServerTime: clock.serverNow };
-      return;
+      if (Number.isFinite(el.duration) && Math.abs(target - el.duration) > 5) {
+        // 房间进度根本不在片尾却被标成 ended（Safari/HLS 对齐到列表边缘时的假象）：重新对齐到房间进度再播，
+        // 不能在这里把本机判成"已暂停"，否则后进来的主控会拿片尾位置当心跳，把其他人全拽到片尾
+        el.currentTime = Math.max(0, target);
+      } else {
+        // 目标位置已到片尾：停在片尾而不是从头重播
+        el.pause();
+        desired.value = { ...desired.value, state: 'paused', position: el.duration || desired.value.position, baseServerTime: clock.serverNow };
+        return;
+      }
     }
     el.play()
       .then(() => {
@@ -393,7 +400,7 @@ export const usePlayerStore = defineStore('player', () => {
         // Safari 拦截自动播放时 play() 常常既不报错也不开始播，光看 Promise 抓不到：
         // 以结果为准——连续两秒还没播起来、数据也有了、不是在缓冲，就亮出"点击开始播放"
         pausedTicks++;
-        if (pausedTicks >= 2 && !isBuffering.value && !el.seeking && !el.ended && el.readyState >= 2) playBlocked.value = true;
+        if (pausedTicks >= 2 && !el.seeking && el.readyState >= 2) playBlocked.value = true;
       }
       return;
     }
