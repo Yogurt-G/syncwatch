@@ -92,6 +92,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (el.currentTime !== lastTime) {
         lastTime = el.currentTime;
         lastAdvance = Date.now();
+        pausedTicks = 0;
         if (isBuffering.value && !el.seeking) setBuffering(false);
       }
     });
@@ -373,8 +374,8 @@ export const usePlayerStore = defineStore('player', () => {
     }
     el.play()
       .then(() => {
-        playBlocked.value = false;
-        pausedTicks = 0;
+        // Safari 被拦截时 play() 可能 resolve 但画面仍是暂停的：只有真的不暂停了才清标记
+        if (video.value && !video.value.paused) playBlocked.value = false;
       })
       .catch(() => {
         // 仍处于暂停说明确实没播起来（NotAllowedError / AbortError 等）
@@ -398,8 +399,8 @@ export const usePlayerStore = defineStore('player', () => {
     if (el.paused) {
       if (!playBlocked.value) {
         tryPlay(); // 被打断的播放自动重试
-        // Safari 拦截自动播放时 play() 常常既不报错也不开始播，光看 Promise 抓不到：
-        // 以结果为准——连续两秒还没播起来、数据也有了、不是在缓冲，就亮出"点击开始播放"
+        // Safari 拦截自动播放时 play() 常常既不报错也不开始播（Promise 甚至会 resolve），光看 Promise 抓不到：
+        // 以结果为准——连续两秒还是暂停、数据也有了，就亮出"点击开始播放"；计数只在画面真正前进时才清零
         pausedTicks++;
         if (pausedTicks >= 2 && !el.seeking && el.readyState >= 2) playBlocked.value = true;
       }
