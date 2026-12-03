@@ -8,9 +8,8 @@ cd "$ROOT"
 if [ ! -f server/.env ]; then
   echo "==> 生成 server/.env"
   SECRET=$(openssl rand -hex 32)
-  # 公网地址：阿里云 ECS 元数据取 EIP，其它机器退回 ifconfig.me
-  IP=$(curl -s --max-time 3 http://100.100.100.200/latest/meta-data/eipv4 || true)
-  [ -z "$IP" ] && IP=$(curl -s --max-time 5 ifconfig.me || hostname -I | awk '{print $1}')
+  # 公网地址：先问公网 IP 服务，失败则退回本机网卡地址
+  IP=$(curl -s --max-time 5 ifconfig.me || hostname -I | awk '{print $1}')
   cat > server/.env <<EOF
 PORT=3000
 PUBLIC_URL=http://${IP}
