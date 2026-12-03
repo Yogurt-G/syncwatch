@@ -438,7 +438,7 @@ export default async function routes(app: FastifyInstance) {
     const media = { sourceId, name: fileName, path: srcPath, mode: resolved, videoMode, url, directUrl, duration, remuxReady, setBy: req.user.id };
     const t = now();
     db.prepare(
-      'INSERT INTO room_state (room_id, media_json, state, position, base_server_time, rate, seq) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(room_id) DO UPDATE SET media_json = excluded.media_json, state = excluded.state, position = excluded.position, base_server_time = excluded.base_server_time, rate = excluded.rate'
+      'INSERT INTO room_state (room_id, media_json, state, position, base_server_time, rate, seq, audio_track) VALUES (?, ?, ?, ?, ?, ?, ?, NULL) ON CONFLICT(room_id) DO UPDATE SET media_json = excluded.media_json, state = excluded.state, position = excluded.position, base_server_time = excluded.base_server_time, rate = excluded.rate, audio_track = NULL'
     ).run(room.id, JSON.stringify(media), 'paused', 0, t, 1, 0);
     const st = db.prepare('SELECT seq FROM room_state WHERE room_id = ?').get(room.id) as { seq: number };
     const seq = st.seq + 1;
@@ -468,7 +468,7 @@ export default async function routes(app: FastifyInstance) {
     if (!row?.media_json) return { ok: true, event: null };
     const t = now();
     const seq = row.seq + 1;
-    db.prepare('UPDATE room_state SET media_json = NULL, state = ?, position = ?, base_server_time = ?, rate = ?, seq = ? WHERE room_id = ?').run('idle', 0, t, 1, seq, room.id);
+    db.prepare('UPDATE room_state SET media_json = NULL, state = ?, position = ?, base_server_time = ?, rate = ?, seq = ?, audio_track = NULL WHERE room_id = ?').run('idle', 0, t, 1, seq, room.id);
     const who = memberName(room.id, req.user.id);
     app.insertSystemMessage(room.id, `${who} 关闭了播放源`, { action: 'media', userId: req.user.id });
     const evt: ServerEvent = { type: 'media', eventId: randomId(10), roomId: room.id, userId: req.user.id, username: req.user.nickname, seq, serverTime: t, media: null, text: `${who} 关闭了播放源` };

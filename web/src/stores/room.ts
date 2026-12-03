@@ -447,6 +447,8 @@ export const useRoomStore = defineStore('room', () => {
   // ----- 初始化 -----
   function init() {
     player.onBuffering((v) => broadcastBuffer(v));
+    // 用户手动切音轨 → 广播 track 事件，房间里其他人一起切
+    player.onAudioTrack((audioTrack) => void send({ type: 'track', audioTrack, position: player.desired.position, rate: player.desired.rate }));
     player.onTrackEnded(() => {
       if (isHost.value && player.desired.state === 'playing') {
         void send({ type: 'pause', position: player.duration || player.currentTime, rate: player.desired.rate });

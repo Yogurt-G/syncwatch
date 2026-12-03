@@ -23,6 +23,7 @@ const uState = db.prepare(
   'UPDATE room_state SET media_json = ?, state = ?, position = ?, base_server_time = ?, rate = ?, seq = ? WHERE room_id = ?'
 );
 const uSeqOnly = db.prepare('UPDATE room_state SET seq = ? WHERE room_id = ?');
+const uAudioTrack = db.prepare('UPDATE room_state SET audio_track = ?, seq = ? WHERE room_id = ?');
 const iMessage = db.prepare('INSERT INTO messages (id, room_id, user_id, type, text, meta_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
 const uHost = db.prepare('UPDATE rooms SET host_user_id = ? WHERE id = ?');
 const uActive = db.prepare('UPDATE rooms SET last_active_at = ? WHERE id = ?');
@@ -109,6 +110,7 @@ export function buildSnapshot(room: RoomRow): Snapshot {
     baseServerTime: st.base_server_time,
     rate: st.rate,
     seq: st.seq,
+    audioTrack: st.audio_track ?? null,
     members: listMembers(room.id),
     serverTime: now(),
   };
@@ -119,7 +121,8 @@ export function insertSystemMessage(roomId: string, text: string, meta?: unknown
 }
 
 // ---------- 事件处理 ----------
-const CONTROL_TYPES = new Set(['play', 'pause', 'seek', 'rate']);
+// track = 切换音轨：房间内所有人一起切，晚进来的人也从快照里拿到当前音轨
+const CONTROL_TYPES = new Set(['play', 'pause', 'seek', 'rate', 'track']);
 
 function canControl(room: RoomRow, userId: string): boolean {
   return room.control_policy === 'all' || room.host_user_id === userId;
@@ -248,6 +251,13 @@ export function setupRealtime(app: FastifyInstance, server: HttpServer) {
       case 'heartbeat':
         uState.run(st.media_json, st.state, position, serverTime, rate, seq, room.id);
         break;
+      case 'track': {
+        const audioTrack = typeof evt.audioTrack === 'number' && Number.isInteger(evt.audioTrack) && evt.audioTrack >= 0 ? evt.audioTrack : null;
+        if (audioTrack === null) return null;
+        uAudioTrack.run(audioTrack, seq, room.id);
+        out.audioTrack = audioTrack;
+        break;
+      }
       case 'chat': {
         const text = sanitizeText(evt.text);
         if (!text) return null;

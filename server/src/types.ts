@@ -53,6 +53,7 @@ export interface RoomStateRow {
   base_server_time: number;
   rate: number;
   seq: number;
+  audio_track: number | null;
 }
 
 export interface MessageRow {
@@ -88,12 +89,13 @@ export interface MediaInfo {
 }
 
 /** 前端可发送的房间事件 */
-export type ClientEventType = 'play' | 'pause' | 'seek' | 'rate' | 'buffer' | 'heartbeat' | 'chat';
+export type ClientEventType = 'play' | 'pause' | 'seek' | 'rate' | 'track' | 'buffer' | 'heartbeat' | 'chat';
 
 export interface ClientEvent {
   type: ClientEventType;
   position?: number;
   rate?: number;
+  audioTrack?: number;
   buffering?: boolean;
   bufferedAhead?: number;
   text?: string;
@@ -110,6 +112,7 @@ export interface ServerEvent {
   serverTime: number;
   position?: number;
   rate?: number;
+  audioTrack?: number;
   buffering?: boolean;
   bufferedAhead?: number;
   text?: string;
@@ -155,6 +158,7 @@ export interface Snapshot {
   baseServerTime: number;
   rate: number;
   seq: number;
+  audioTrack: number | null;
   members: MemberDto[];
   serverTime: number;
 }

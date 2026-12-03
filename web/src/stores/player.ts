@@ -61,6 +61,8 @@ export const usePlayerStore = defineStore('player', () => {
   const subtitleTracks = ref<Track[]>([]);
   const currentAudio = ref(-1);
   const currentSubtitle = ref(-1);
+  /** 房间选定的音轨（来自快照 / track 事件）；null = 还没人选过，各端用片源默认轨 */
+  const desiredAudioTrack = ref<number | null>(null);
 
   // 期望状态（来自房间快照/事件，服务器时间轴）
   const desired = ref<{ state: 'idle' | 'playing' | 'paused'; position: number; baseServerTime: number; rate: number }>({
@@ -142,6 +144,12 @@ export const usePlayerStore = defineStore('player', () => {
     onEnded = cb;
   }
 
+  /** 由 room store 注入：用户手动切音轨时广播给房间 */
+  let onAudioTrackChange: ((i: number) => void) | null = null;
+  function onAudioTrack(cb: (i: number) => void) {
+    onAudioTrackChange = cb;
+  }
+
   // ----- 全屏 -----
   /** 播放器外壳（含控制栏），全屏时整个进入；由 VideoStage 挂载时注入 */
   const stageEl = ref<HTMLElement | null>(null);
@@ -181,6 +189,8 @@ export const usePlayerStore = defineStore('player', () => {
   }
 
   function destroyEngine() {
+    window.clearInterval(nativeTrackPoll);
+    nativeTrackPoll = 0;
     hls.value?.destroy();
     hls.value = null;
     if (video.value) {
@@ -236,8 +246,13 @@ export const usePlayerStore = defineStore('player', () => {
           subtitleTracks.value = data.subtitleTracks.map((t, i) => ({ index: i, name: t.name || `字幕 ${i + 1}`, lang: t.lang || '' }));
           currentAudio.value = -1; // 实际默认轨由 AUDIO_TRACK_SWITCHED 回调给出
           currentSubtitle.value = -1;
+          // 列表刚出来时 hls.js 会先选它自己的默认轨，房间已经选过的话立刻改过来
+          applyDesiredAudioTrack();
         });
-        h.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_e, d) => (currentAudio.value = h.audioTrack));
+        h.on(Hls.Events.AUDIO_TRACK_SWITCHED, (_e, d) => {
+          currentAudio.value = h.audioTrack;
+          applyDesiredAudioTrack();
+        });
         h.on(Hls.Events.SUBTITLE_TRACK_SWITCH, (_e, d) => (currentSubtitle.value = d.id));
         h.on(Hls.Events.ERROR, (_e, data) => {
           if (!data.fatal) return;
@@ -268,6 +283,7 @@ export const usePlayerStore = defineStore('player', () => {
       if (useNative) {
         // 原生 HLS：音轨/字幕由 Safari 解析，loadedmetadata 后从 <video> 上读取
         el.addEventListener('loadedmetadata', () => readNativeTracks(el as unknown as NativeVideo), { once: true });
+        pollNativeTracks();
       }
     }
     el.load();
@@ -348,7 +364,10 @@ export const usePlayerStore = defineStore('player', () => {
       return;
     }
     el.play()
-      .then(() => (playBlocked.value = false))
+      .then(() => {
+        playBlocked.value = false;
+        pausedTicks = 0;
+      })
       .catch(() => {
         // 仍处于暂停说明确实没播起来（NotAllowedError / AbortError 等）
         if (el.paused && desired.value.state === 'playing') playBlocked.value = true;
@@ -358,17 +377,29 @@ export const usePlayerStore = defineStore('player', () => {
   /** 用户点击"开始播放"后解除拦截 */
   function unblock() {
     playBlocked.value = false;
+    pausedTicks = 0;
     align(true);
   }
 
+  let pausedTicks = 0;
   /** 每秒纠偏：误差 <1.5s 不动，1.5–4s 变速追平，>4s 硬跳；iOS 原生播放器不能变速，>3s 才硬跳 */
   function correctionTick() {
     const el = video.value;
     if (!el || !media.value || desired.value.state !== 'playing') return;
     if (nativeAlignTimer) return; // 原生 HLS 还在等 seekable，别抢先 seek
-    if (isBuffering.value || el.seeking || el.paused) {
-      if (el.paused && !playBlocked.value) tryPlay(); // 被打断的播放自动重试
-      else if (!el.paused) setRate(desired.value.rate);
+    if (el.paused) {
+      if (!playBlocked.value) {
+        tryPlay(); // 被打断的播放自动重试
+        // Safari 拦截自动播放时 play() 常常既不报错也不开始播，光看 Promise 抓不到：
+        // 以结果为准——连续两秒还没播起来、数据也有了、不是在缓冲，就亮出"点击开始播放"
+        pausedTicks++;
+        if (pausedTicks >= 2 && !isBuffering.value && !el.seeking && !el.ended && el.readyState >= 2) playBlocked.value = true;
+      }
+      return;
+    }
+    pausedTicks = 0;
+    if (isBuffering.value || el.seeking) {
+      setRate(desired.value.rate);
       return;
     }
     const target = clock.targetPosition(desired.value.position, desired.value.baseServerTime, desired.value.rate, true);
@@ -409,6 +440,12 @@ export const usePlayerStore = defineStore('player', () => {
       case 'rate':
         desired.value = { ...base, rate: e.rate ?? base.rate, position: e.position ?? base.position, baseServerTime: e.serverTime };
         break;
+      case 'track':
+        // 别人切了音轨：本机跟着切，不动进度
+        desiredAudioTrack.value = e.audioTrack ?? null;
+        applyDesiredAudioTrack();
+        if (!mine) lastAction.value = `${e.username} 切换了音轨`;
+        return mine;
       default:
         return mine;
     }
@@ -422,8 +459,11 @@ export const usePlayerStore = defineStore('player', () => {
     return { play: '播放', pause: '暂停', seek: '拖动进度', rate: '调整倍速' }[t] ?? t;
   }
 
-  function applySnapshot(s: { state: 'idle' | 'playing' | 'paused'; position: number; baseServerTime: number; rate: number; media: MediaInfo | null }) {
+  function applySnapshot(s: { state: 'idle' | 'playing' | 'paused'; position: number; baseServerTime: number; rate: number; media: MediaInfo | null; audioTrack?: number | null }) {
     desired.value = { state: s.state, position: s.position, baseServerTime: s.baseServerTime, rate: s.rate };
+    // 换片源时服务器会把音轨清回 null；undefined 视为"没变"（本地构造的快照）
+    if (s.audioTrack !== undefined) desiredAudioTrack.value = s.audioTrack;
+    applyDesiredAudioTrack();
   }
 
   function reset() {
@@ -471,6 +511,30 @@ export const usePlayerStore = defineStore('player', () => {
     }
   }
   let nativeTextTracks: TextTrack[] = [];
+  /** iOS Safari 的 <video>.audioTracks 要等真正开始播放后才会填进来，loadedmetadata 时往往还是空的：轮询直到出现为止 */
+  let nativeTrackPoll = 0;
+  function pollNativeTracks() {
+    window.clearInterval(nativeTrackPoll);
+    let tries = 0;
+    nativeTrackPoll = window.setInterval(() => {
+      const el = video.value as (HTMLMediaElement & { audioTracks?: { length: number } }) | null;
+      tries++;
+      if (!el || !media.value || hls.value || !preferNativeHls) {
+        window.clearInterval(nativeTrackPoll);
+        nativeTrackPoll = 0;
+        return;
+      }
+      if (el.audioTracks && el.audioTracks.length > 1) {
+        readNativeTracks(el as unknown as NativeVideo);
+        applyDesiredAudioTrack();
+        window.clearInterval(nativeTrackPoll);
+        nativeTrackPoll = 0;
+      } else if (tries > 40) {
+        window.clearInterval(nativeTrackPoll);
+        nativeTrackPoll = 0;
+      }
+    }, 1500);
+  }
 
   // ----- 外挂字幕（OpenList 里的独立字幕文件，服务端已转成 WebVTT；自己解析、自己画，所有端一致且可调延迟） -----
   interface SubCue {
@@ -628,15 +692,37 @@ export const usePlayerStore = defineStore('player', () => {
     }, 1500);
   }
 
+  /** 把房间选定的音轨落到本机播放器（不回发事件）。音轨列表还没出来时先记着，列表出现后再调一次 */
+  function applyDesiredAudioTrack() {
+    const i = desiredAudioTrack.value;
+    if (i === null || i < 0) return;
+    if (hls.value) {
+      if (hls.value.audioTracks.length > i && hls.value.audioTrack !== i) {
+        hls.value.audioTrack = i;
+        reviveSafariAudio();
+      }
+    } else if (preferNativeHls && video.value) {
+      const at = (video.value as unknown as NativeVideo).audioTracks;
+      if (at && at.length > i && !at.item(i).enabled) {
+        for (let k = 0; k < at.length; k++) at.item(k).enabled = k === i;
+        currentAudio.value = i;
+      }
+    } else currentAudio.value = i;
+  }
+
+  /** 用户手动切音轨：本机切 + 广播给房间，其他人一起切 */
   function setAudioTrack(i: number) {
+    desiredAudioTrack.value = i;
     if (hls.value) {
       hls.value.audioTrack = i;
+      currentAudio.value = i;
       reviveSafariAudio();
     } else if (preferNativeHls && video.value) {
       const at = (video.value as unknown as NativeVideo).audioTracks;
       if (at) for (let k = 0; k < at.length; k++) at.item(k).enabled = k === i;
       currentAudio.value = i;
     } else currentAudio.value = i;
+    onAudioTrackChange?.(i);
   }
   function setSubtitleTrack(i: number) {
     if (i >= 0) extSubtitleOn.value = false; // 选了内嵌字幕就先关外挂
@@ -654,7 +740,7 @@ export const usePlayerStore = defineStore('player', () => {
     preferNativeHls, onRemuxReady, switchToNativeHls,
     extSubtitle, extSubtitleOn, extSubtitleDelay, extSubtitleText, applyExternalSubtitle, toggleExtSubtitle, nudgeExtSubtitle,
     danmakuInfo, danmaku, danmakuOn, applyExternalDanmaku,
-    attach, load, align, correctionTick, applyEvent, applySnapshot, reset, onBuffering, onTrackEnded, unblock, tryPlay,
+    attach, load, align, correctionTick, applyEvent, applySnapshot, reset, onBuffering, onTrackEnded, unblock, tryPlay, onAudioTrack,
     setVolume, toggleMute, setAudioTrack, setSubtitleTrack,
   };
 });

@@ -61,16 +61,18 @@ export interface Snapshot {
   baseServerTime: number;
   rate: number;
   seq: number;
+  audioTrack: number | null;
   members: MemberDto[];
   serverTime: number;
 }
 
-export type ClientEventType = 'play' | 'pause' | 'seek' | 'rate' | 'buffer' | 'heartbeat' | 'chat';
+export type ClientEventType = 'play' | 'pause' | 'seek' | 'rate' | 'track' | 'buffer' | 'heartbeat' | 'chat';
 
 export interface ClientEvent {
   type: ClientEventType;
   position?: number;
   rate?: number;
+  audioTrack?: number;
   buffering?: boolean;
   bufferedAhead?: number;
   text?: string;
@@ -86,6 +88,7 @@ export interface ServerEvent {
   serverTime: number;
   position?: number;
   rate?: number;
+  audioTrack?: number;
   buffering?: boolean;
   bufferedAhead?: number;
   text?: string;

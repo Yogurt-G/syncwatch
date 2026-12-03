@@ -87,6 +87,10 @@ CREATE TABLE IF NOT EXISTS media_sessions (
 const memberCols = db.prepare('PRAGMA table_info(room_members)').all() as { name: string }[];
 if (!memberCols.some((c) => c.name === 'role')) db.exec('ALTER TABLE room_members ADD COLUMN role INTEGER');
 
+// 增量迁移：room_state.audio_track（房间当前选中的音轨下标；NULL = 未指定，各端用片源默认轨）
+const stateCols = db.prepare('PRAGMA table_info(room_state)').all() as { name: string }[];
+if (!stateCols.some((c) => c.name === 'audio_track')) db.exec('ALTER TABLE room_state ADD COLUMN audio_track INTEGER');
+
 export function now(): number {
   return Date.now();
 }
