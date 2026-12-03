@@ -92,11 +92,6 @@ export const usePlayerStore = defineStore('player', () => {
       if (el.currentTime !== lastTime) {
         lastTime = el.currentTime;
         lastAdvance = Date.now();
-        // 只有画面真的在往前走才算"播起来了"；Safari 被拦截时会闪一下 playing 事件然后立刻又暂停
-        if (!el.paused) {
-          pausedTicks = 0;
-          playBlocked.value = false;
-        }
         if (isBuffering.value && !el.seeking) setBuffering(false);
       }
     });
@@ -115,6 +110,7 @@ export const usePlayerStore = defineStore('player', () => {
     el.addEventListener('playing', () => {
       window.clearTimeout(waitTimer);
       setBuffering(false);
+      playBlocked.value = false;
     });
     el.addEventListener('canplay', () => {
       window.clearTimeout(waitTimer);
@@ -367,7 +363,6 @@ export const usePlayerStore = defineStore('player', () => {
         // 房间进度根本不在片尾却被标成 ended（Safari/HLS 对齐到列表边缘时的假象）：重新对齐到房间进度再播，
         // 不能在这里把本机判成"已暂停"，否则后进来的主控会拿片尾位置当心跳，把其他人全拽到片尾
         el.currentTime = Math.max(0, target);
-        setBuffering(true); // 转封装还没跟上：显示转圈等新分片，而不是黑屏发呆
       } else {
         // 目标位置已到片尾：停在片尾而不是从头重播
         el.pause();
@@ -377,8 +372,8 @@ export const usePlayerStore = defineStore('player', () => {
     }
     el.play()
       .then(() => {
-        // Safari 被拦截时 play() 可能 resolve 但画面仍是暂停的：只有真的不暂停了才清标记
-        if (video.value && !video.value.paused) playBlocked.value = false;
+        playBlocked.value = false;
+        pausedTicks = 0;
       })
       .catch(() => {
         // 仍处于暂停说明确实没播起来（NotAllowedError / AbortError 等）
@@ -390,26 +385,6 @@ export const usePlayerStore = defineStore('player', () => {
   function unblock() {
     playBlocked.value = false;
     pausedTicks = 0;
-    const el = video.value;
-    if (!el) return;
-    // Safari 原生 HLS：在从没真正播起来的 <video> 上 seek 会卡死（seeking 一直是 true、readyState 停在 1、分片不下发），
-    // 卡住之后再 play() 也会被忽略，用户点了按钮也没反应。
-    // 所以在用户手势里：重置媒体元素 → 先 play() 让画面动起来 → 画面动了之后再对齐到房间进度
-    if (preferNativeHls && !hls.value && el.seeking) {
-      el.load();
-      el.addEventListener('loadedmetadata', () => {
-        readNativeTracks(el as unknown as NativeVideo);
-        applyDesiredAudioTrack();
-      }, { once: true });
-      void el.play().catch(() => {});
-      const onPlaying = () => {
-        el.removeEventListener('playing', onPlaying);
-        align(true);
-      };
-      el.addEventListener('playing', onPlaying);
-      window.setTimeout(() => el.removeEventListener('playing', onPlaying), 3000);
-      return;
-    }
     align(true);
   }
 
@@ -422,8 +397,8 @@ export const usePlayerStore = defineStore('player', () => {
     if (el.paused) {
       if (!playBlocked.value) {
         tryPlay(); // 被打断的播放自动重试
-        // Safari 拦截自动播放时 play() 常常既不报错也不开始播（Promise 甚至会 resolve），光看 Promise 抓不到：
-        // 以结果为准——连续两秒还是暂停、数据也有了，就亮出"点击开始播放"；计数只在画面真正前进时才清零
+        // Safari 拦截自动播放时 play() 常常既不报错也不开始播，光看 Promise 抓不到：
+        // 以结果为准——连续两秒还没播起来、数据也有了、不是在缓冲，就亮出"点击开始播放"
         pausedTicks++;
         if (pausedTicks >= 2 && !el.seeking && el.readyState >= 2) playBlocked.value = true;
       }
@@ -768,7 +743,7 @@ export const usePlayerStore = defineStore('player', () => {
   return {
     video, hls, media, loadState, errorMessage, isBuffering, playBlocked, isPlaying, currentTime, duration, rate, volume, muted,
     stageEl, isFullscreen, fsControlsHidden, toggleFullscreen, syncFullscreenFlag,
-    audioTracks, subtitleTracks, currentAudio, currentSubtitle, desiredAudioTrack, canSwitchTracks, desired, lastAction,
+    audioTracks, subtitleTracks, currentAudio, currentSubtitle, canSwitchTracks, desired, lastAction,
     preferNativeHls, onRemuxReady, switchToNativeHls,
     extSubtitle, extSubtitleOn, extSubtitleDelay, extSubtitleText, applyExternalSubtitle, toggleExtSubtitle, nudgeExtSubtitle,
     danmakuInfo, danmaku, danmakuOn, applyExternalDanmaku,

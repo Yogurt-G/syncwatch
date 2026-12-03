@@ -9,10 +9,6 @@ import RolePicker from '@/components/room/RolePicker.vue';
 import FileBrowser from '@/components/webdav/FileBrowser.vue';
 import VoiceBar from '@/components/voice/VoiceBar.vue';
 import ChatPanel from '@/components/chat/ChatPanel.vue';
-import DebugHud from '@/components/player/DebugHud.vue';
-
-// URL 带 ?debug 时显示诊断面板（排查"不播放 / 没有开始播放按钮 / 一直跳"）
-const debug = new URLSearchParams(location.search).has('debug');
 
 const room = useRoomStore();
 const voice = useVoiceStore();
@@ -94,8 +90,6 @@ async function clearDanmaku() {
 
 <template>
   <div class="room-page">
-    <DebugHud v-if="debug" />
-
     <RolePicker v-if="room.needRole" :seats="room.seats" :busy="pickingRole" :error="room.error" :evicted-text="room.evictedText" @pick="pickRole" />
 
     <div v-else-if="room.error && !room.joined" class="card room-error">
