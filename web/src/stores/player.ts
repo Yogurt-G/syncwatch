@@ -92,7 +92,11 @@ export const usePlayerStore = defineStore('player', () => {
       if (el.currentTime !== lastTime) {
         lastTime = el.currentTime;
         lastAdvance = Date.now();
-        pausedTicks = 0;
+        // 只有画面真的在往前走才算"播起来了"；Safari 被拦截时会闪一下 playing 事件然后立刻又暂停
+        if (!el.paused) {
+          pausedTicks = 0;
+          playBlocked.value = false;
+        }
         if (isBuffering.value && !el.seeking) setBuffering(false);
       }
     });
@@ -111,7 +115,6 @@ export const usePlayerStore = defineStore('player', () => {
     el.addEventListener('playing', () => {
       window.clearTimeout(waitTimer);
       setBuffering(false);
-      playBlocked.value = false;
     });
     el.addEventListener('canplay', () => {
       window.clearTimeout(waitTimer);
