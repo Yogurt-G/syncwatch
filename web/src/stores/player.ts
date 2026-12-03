@@ -390,6 +390,26 @@ export const usePlayerStore = defineStore('player', () => {
   function unblock() {
     playBlocked.value = false;
     pausedTicks = 0;
+    const el = video.value;
+    if (!el) return;
+    // Safari 原生 HLS：在从没真正播起来的 <video> 上 seek 会卡死（seeking 一直是 true、readyState 停在 1、分片不下发），
+    // 卡住之后再 play() 也会被忽略，用户点了按钮也没反应。
+    // 所以在用户手势里：重置媒体元素 → 先 play() 让画面动起来 → 画面动了之后再对齐到房间进度
+    if (preferNativeHls && !hls.value && el.seeking) {
+      el.load();
+      el.addEventListener('loadedmetadata', () => {
+        readNativeTracks(el as unknown as NativeVideo);
+        applyDesiredAudioTrack();
+      }, { once: true });
+      void el.play().catch(() => {});
+      const onPlaying = () => {
+        el.removeEventListener('playing', onPlaying);
+        align(true);
+      };
+      el.addEventListener('playing', onPlaying);
+      window.setTimeout(() => el.removeEventListener('playing', onPlaying), 3000);
+      return;
+    }
     align(true);
   }
 
